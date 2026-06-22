@@ -60,7 +60,7 @@ from .fixed_mu import (load_rbsp_fedu, initial_condition_fixed_mu,
                        fixed_mu_boundary_series, fixed_mu_energy,
                        mu_from_energy, fedu_psd_at_mu)
 
-
+from .sweep import run_mu_sweep
 
 try:  # single source of truth is pyproject.toml; resolved once installed
     from importlib.metadata import version as _version, PackageNotFoundError as _PNF
@@ -111,6 +111,7 @@ __all__ = [
     "fixed_mu_energy",
     "mu_from_energy",
     "fedu_psd_at_mu",
+    # parallel sweep
+    "run_mu_sweep", 
 ]
     
-]

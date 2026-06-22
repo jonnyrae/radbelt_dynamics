@@ -17,7 +17,7 @@ import numpy as np
 import cdflib
 
 
-def load_rbsp_fesa(pattern="rbsp2017/**/*.cdf", target_E_MeV=2.0, year=2017):
+def load_rbsp_fesa(pattern, target_E_MeV, year):
     files = sorted(glob.glob(pattern, recursive=True))
     if not files:
         raise FileNotFoundError(f"No CDFs matched {pattern!r}")
