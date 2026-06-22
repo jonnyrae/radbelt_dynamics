@@ -58,7 +58,7 @@ def mu_from_energy(E_MeV, L):
 _FILL = -1e30          # CDF fill is ~-1e31; treat anything this negative as bad
 
 
-def _load_fedu_file(path, fedu_var, energy_unit, year=2017):
+def _load_fedu_file(path, fedu_var, energy_unit, year):
     """One L3 file -> dict(doy[N], L[N], energy[nE] MeV, flux[N,nE] at 90 deg)."""
     import cdflib
     cdf = cdflib.CDF(path)
@@ -82,7 +82,7 @@ def _load_fedu_file(path, fedu_var, energy_unit, year=2017):
     return dict(doy=doy, L=L, energy=energy, flux=spec)
 
 
-def _load_instrument(pattern, fedu_var, energy_unit, year=2017):
+def _load_instrument(pattern, fedu_var, energy_unit, year):
     """All files matching pattern -> one time-concatenated dict, sorted by time."""
     import glob
     files = sorted(glob.glob(pattern, recursive=True))
@@ -130,9 +130,7 @@ def _drop_bad_top_bins(energy, flux, rel_floor=1e-3):
     return energy[keep], flux[:, keep]
 
 
-def load_rbsp_fedu(mageis_glob="rbsp2017_l3/mageis/*.cdf",
-                   rept_glob="rbsp2017_l3/rept/*.cdf",
-                   year=2017, prefer="mageis"):
+def load_rbsp_fedu(mageis_glob, rept_glob, year, prefer="mageis"):
     """Merged 90-deg FEDU spectrum from MagEIS (FEDU_CORR) + REPT (FEDU).
 
     Returns dict(doy[N], L[N], energy[nE] MeV ascending, flux[N,nE] per MeV),
@@ -220,7 +218,7 @@ def initial_condition_fixed_mu(fedu, L_grid, mu, t0_doy,
     flux at E, convert f = j/p^2 at that energy. Bin in L, interpolate onto the
     grid, log-linearly extrapolate the top.
     """
-    from radbelt1d import flux_to_psd
+    from .boundary import flux_to_psd
     doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
     mask = _halforbit_mask(doy, L, t0_doy, lookback_days)
     Lp, Fp = L[mask], flux[mask]
@@ -287,7 +285,7 @@ def fedu_psd_at_mu(fedu, mu):
     in the same PSD-at-mu space as the model. (Loops over all records, so it
     takes a few seconds over a full 6-month set.)
     """
-    from radbelt1d import flux_to_psd
+    from .boundary import flux_to_psd
     doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
     psd = np.full(doy.size, np.nan)
     for k in range(doy.size):

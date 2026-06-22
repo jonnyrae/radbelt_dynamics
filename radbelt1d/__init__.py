@@ -1,5 +1,5 @@
 """
-radbelt1d — 1D Fokker-Planck radial diffusion model for Earth's radiation belts.
+radbelt1d a 1D Fokker-Planck radial diffusion model for Earth's radiation belts.
 ================================================================================
 
 Solves the 1D radial diffusion equation for phase space density at fixed
@@ -53,6 +53,15 @@ from .boundary import (
 from .solver import RadialDiffusionSolver
 from .viz import plot_results, plot_dll_comparison
 
+
+from .load_rbsp import (load_rbsp_fesa, initial_condition_from_rbsp,
+                        rbsp_boundary_series)
+from .fixed_mu import (load_rbsp_fedu, initial_condition_fixed_mu,
+                       fixed_mu_boundary_series, fixed_mu_energy,
+                       mu_from_energy, fedu_psd_at_mu)
+
+
+
 try:  # single source of truth is pyproject.toml; resolved once installed
     from importlib.metadata import version as _version, PackageNotFoundError as _PNF
     __version__ = _version("radbelt1d")
@@ -91,4 +100,17 @@ __all__ = [
     # visualisation
     "plot_results",
     "plot_dll_comparison",
+    # RBSP data (fixed-energy)
+    "load_rbsp_fesa",
+    "initial_condition_from_rbsp",
+    "rbsp_boundary_series",
+    # fixed-mu (90-degree) from FEDU
+    "load_rbsp_fedu",
+    "initial_condition_fixed_mu",
+    "fixed_mu_boundary_series",
+    "fixed_mu_energy",
+    "mu_from_energy",
+    "fedu_psd_at_mu",
+]
+    
 ]

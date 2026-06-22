@@ -65,32 +65,15 @@ def load_rbsp_fesa(pattern="rbsp2017/**/*.cdf", target_E_MeV=2.0, year=2017):
 
 
 if __name__ == "__main__":
-    rb = load_rbsp_fesa()
+    import sys
+    pattern = sys.argv[1] if len(sys.argv) > 1 else "rbsp_fesa/**/*.cdf"
+    rb = load_rbsp_fesa(pattern)
     print(f"files: {rb['n_files']},  points: {rb['flux'].size}")
     print(f"FESA energy band used: {rb['E_MeV']:.3f} MeV  (target 2.0)")
     print(f"day-of-year: {rb['doy'].min():.1f} .. {rb['doy'].max():.1f}")
     print(f"L range: {rb['L'].min():.2f} .. {rb['L'].max():.2f}")
     print(f"flux range: {rb['flux'].min():.3g} .. {rb['flux'].max():.3g}")
 
-# ---------------------------------------------------------------------------
-# Overlay on the model output (out/2017H2_model_outputs.nc):
-#
-#   import numpy as np, xarray as xr
-#   from radbelt1d import flux_to_psd
-#   from load_rbsp import load_rbsp_fesa
-#
-#   rb = load_rbsp_fesa(target_E_MeV=2.0)
-#   rb_psd = flux_to_psd(rb["flux"], E_MeV=rb["E_MeV"], delta_E_MeV=1.0)
-#
-#   # Bin the moving-point data onto the model's (time, L) grid:
-#   ds = xr.open_dataset("out/2017H2_model_outputs.nc")
-#   t_edges = np.append(ds.time.values, ds.time.values[-1] + np.diff(ds.time)[-1])
-#   L_edges = np.append(ds.L.values,    ds.L.values[-1]    + np.diff(ds.L)[-1])
-#   from scipy.stats import binned_statistic_2d
-#   obs, _, _, _ = binned_statistic_2d(rb["doy"], rb["L"], rb_psd,
-#                                       statistic="median", bins=[t_edges, L_edges])
-#   # obs is (time, L), directly comparable to ds["psd_<model>"].
-# ---------------------------------------------------------------------------
 
 
 # ===========================================================================
@@ -147,7 +130,7 @@ def initial_condition_from_rbsp(rb, L_grid, t0_doy, *, delta_E_MeV=1.0,
     grid maximum (the solver overwrites the very outer cell with the boundary
     anyway) and the sub-perigee bottom clamped + floored.
     """
-    from radbelt1d import flux_to_psd
+    from .boundary import flux_to_psd
 
     L_seg, f_seg = _last_halforbit(rb["doy"], rb["L"], rb["flux"], t0_doy,
                                    lookback_days=lookback_days)
