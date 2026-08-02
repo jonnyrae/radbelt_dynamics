@@ -153,6 +153,7 @@ def _fetch_json(url: str, cache_dir: Union[str, Path] = "goes_cache",
 
 def _parse_datetime(s: str) -> Optional[datetime]:
     try:
+        s = s.replace("T", " ").replace("Z", "").strip()
         return datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(
             tzinfo=timezone.utc)
     except (ValueError, TypeError):
