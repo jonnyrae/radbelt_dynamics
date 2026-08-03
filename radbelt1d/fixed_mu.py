@@ -79,7 +79,11 @@ def _load_fedu_file(path, fedu_var, energy_unit, year):
     doy = (t - ref) / np.timedelta64(1, "D") + 1.0
     L = np.asarray(cdf.varget("L"), float)
     L = np.where(L > _FILL, L, np.nan)                      # mask fill in L
-    return dict(doy=doy, L=L, energy=energy, flux=spec)
+    Lstar = np.asarray(cdf.varget("L_star"), float)
+    Lstar = np.where(Lstar > _FILL, Lstar, np.nan)
+    
+    
+    return dict(doy=doy, L=L,L_star=Lstar, energy=energy, flux=spec)
 
 
 def _load_instrument(pattern, fedu_var, energy_unit, year):
@@ -89,7 +93,7 @@ def _load_instrument(pattern, fedu_var, energy_unit, year):
     if not files:
         raise FileNotFoundError(f"no FEDU files matched {pattern!r}")
     energy_ref = None
-    doy_all, L_all, flux_all = [], [], []
+    doy_all, L_star_all, flux_all = [], [], []
     for f in files:
         d = _load_fedu_file(f, fedu_var, energy_unit, year)
         if energy_ref is None:
@@ -97,11 +101,11 @@ def _load_instrument(pattern, fedu_var, energy_unit, year):
         elif d["energy"].shape != energy_ref.shape or not np.allclose(d["energy"], energy_ref):
             # energy grid should be stable within an instrument; interpolate if not
             d["flux"] = _regrid_energy(d["energy"], d["flux"], energy_ref)
-        doy_all.append(d["doy"]); L_all.append(d["L"]); flux_all.append(d["flux"])
-    doy = np.concatenate(doy_all); L = np.concatenate(L_all)
+        doy_all.append(d["doy"]); L_star_all.append(d["L_star"]); flux_all.append(d["flux"])
+    doy = np.concatenate(doy_all); L_star = np.concatenate(L_star_all)
     flux = np.concatenate(flux_all, axis=0)
     o = np.argsort(doy)
-    return dict(doy=doy[o], L=L[o], energy=energy_ref, flux=flux[o])
+    return dict(doy=doy[o], L_star=L_star[o], energy=energy_ref, flux=flux[o])
 
 
 def _regrid_energy(src_e, src_flux, dst_e):
@@ -146,12 +150,12 @@ def load_rbsp_fedu(mageis_glob, rept_glob, year, prefer="mageis"):
     if prefer == "mageis":
         cross = mag["energy"].max()
         hi = rep["energy"] > cross
-        lo_e, lo_f, base_doy, base_L = mag["energy"], mag["flux"], mag["doy"], mag["L"]
+        lo_e, lo_f, base_doy, base_L_star = mag["energy"], mag["flux"], mag["doy"], mag["L_star"]
         add_e, add_src = rep["energy"][hi], (rep["doy"], rep["flux"][:, hi])
     else:
         cross = rep["energy"].min()
         lo = mag["energy"] < cross
-        lo_e, lo_f, base_doy, base_L = mag["energy"][lo], mag["flux"][:, lo], mag["doy"], mag["L"]
+        lo_e, lo_f, base_doy, base_L_star = mag["energy"][lo], mag["flux"][:, lo], mag["doy"], mag["L_star"]
         add_e, add_src = rep["energy"], (rep["doy"], rep["flux"])
 
     # interpolate the added instrument onto the base time grid, per energy channel
@@ -166,7 +170,7 @@ def load_rbsp_fedu(mageis_glob, rept_glob, year, prefer="mageis"):
 
     energy = np.concatenate([lo_e, add_e])
     flux = np.concatenate([lo_f, add_on_base], axis=1)
-    return dict(doy=base_doy, L=base_L, energy=energy, flux=flux)
+    return dict(doy=base_doy, L_star=base_L_star, energy=energy, flux=flux)
 
 
 # ==========================================================================
@@ -210,7 +214,7 @@ def _halforbit_mask(doy, L, t0, lookback_days=1.0, smooth=5, min_pts=8):
 # ==========================================================================
 # Fixed-mu initial condition and boundary
 # ==========================================================================
-def initial_condition_fixed_mu(fedu, L_grid, mu, t0_doy,
+def initial_condition_fixed_mu(fedu, L_star_grid, mu, t0_doy,
                                bin_width=0.1, floor_frac=1e-3, lookback_days=1.0):
     """f0 (PSD on L_grid) at fixed mu [MeV/G], 90 deg, from the last FEDU half orbit.
 
@@ -219,9 +223,9 @@ def initial_condition_fixed_mu(fedu, L_grid, mu, t0_doy,
     grid, log-linearly extrapolate the top.
     """
     from .boundary import flux_to_psd
-    doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
-    mask = _halforbit_mask(doy, L, t0_doy, lookback_days)
-    Lp, Fp = L[mask], flux[mask]
+    doy, L_star, energy, flux = fedu["doy"], fedu["L_star"], fedu["energy"], fedu["flux"]
+    mask = _halforbit_mask(doy, L_star, t0_doy, lookback_days)
+    Lp, Fp = L_star[mask], flux[mask]
 
     L_pts, psd_pts = [], []
     for Lk, spec in zip(Lp, Fp):
@@ -248,11 +252,11 @@ def initial_condition_fixed_mu(fedu, L_grid, mu, t0_doy,
     Lc, val = np.array(Lc), np.array(val)
 
     lv = np.log10(val)
-    f0_log = np.interp(L_grid, Lc, lv, left=lv[0], right=np.nan)
-    above = L_grid > Lc[-1]
+    f0_log = np.interp(L_star_grid, Lc, lv, left=lv[0], right=np.nan)
+    above = L_star_grid > Lc[-1]
     if above.any() and Lc.size >= 2:
         slope = (lv[-1] - lv[-2]) / (Lc[-1] - Lc[-2])
-        f0_log[above] = lv[-1] + slope * (L_grid[above] - Lc[-1])
+        f0_log[above] = lv[-1] + slope * (L_star_grid[above] - Lc[-1])
     return np.maximum(10.0 ** f0_log, floor_frac * val.max())
 
 
@@ -262,16 +266,16 @@ def fixed_mu_boundary_series(fedu, L_bnd, mu, tol=0.1):
     Returns (doy, flux, E_bnd). Because L_bnd is fixed, the boundary energy is a
     single value -- pass E_bnd to flux_to_psd when building the boundary.
     """
-    doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
+    doy, L_star, energy, flux = fedu["doy"], fedu["L_star"], fedu["energy"], fedu["flux"]
     E_bnd = float(fixed_mu_energy(L_bnd, mu))
-    sel = np.abs(L - L_bnd) <= tol
+    sel = np.abs(L_star - L_bnd) <= tol
     d_out, j_out = [], []
     for dk, spec in zip(doy[sel], flux[sel]):
         jk = _flux_at_energy(energy, spec, E_bnd)
         if np.isfinite(jk) and jk > 0:
             d_out.append(dk); j_out.append(jk)
     if len(d_out) < 5:
-        raise ValueError(f"too few boundary samples near L={L_bnd} at E={E_bnd:.2f} MeV")
+        raise ValueError(f"too few boundary samples near L*={L_bnd} at E={E_bnd:.2f} MeV")
     d_out, j_out = np.array(d_out), np.array(j_out)
     o = np.argsort(d_out)
     return d_out[o], j_out[o], E_bnd
@@ -286,10 +290,10 @@ def fedu_psd_at_mu(fedu, mu):
     takes a few seconds over a full 6-month set.)
     """
     from .boundary import flux_to_psd
-    doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
+    doy, L_star, energy, flux = fedu["doy"], fedu["L_star"], fedu["energy"], fedu["flux"]
     psd = np.full(doy.size, np.nan)
     for k in range(doy.size):
-        Lk = L[k]
+        Lk = L_star[k]
         if not np.isfinite(Lk):
             continue
         Ek = float(fixed_mu_energy(Lk, mu))
@@ -297,7 +301,7 @@ def fedu_psd_at_mu(fedu, mu):
         if np.isfinite(jk) and jk > 0:
             psd[k] = float(flux_to_psd(np.array([jk]), E_MeV=Ek, delta_E_MeV=1.0)[0])
     good = np.isfinite(psd)
-    return doy[good], L[good], psd[good]
+    return doy[good], L_star[good], psd[good]
 
 
 if __name__ == "__main__":
@@ -307,14 +311,3 @@ if __name__ == "__main__":
         Es = fixed_mu_energy(Ls, mu)
         print(f"mu={mu:>4} MeV/G:  " +
               "  ".join(f"L={l:.1f}->{e:.2f}MeV" for l, e in zip(Ls, Es)))
-
-# ---------------------------------------------------------------------------
-# NOTE on merging MagEIS + REPT:
-# load_rbsp_fedu above keeps ONE energy grid (the first file's). To span the
-# full E(L) range you need both instruments' energy channels on a common axis.
-# Simplest robust approach: load MagEIS and REPT separately, then for each
-# common time, concatenate their (energy, flux) pairs, sort by energy, and drop
-# overlapping/duplicate channels -- giving one combined spectrum per record.
-# Paste the FEDU variable names + units from one MagEIS and one REPT L3 file and
-# I'll finalise that merge.
-# ---------------------------------------------------------------------------

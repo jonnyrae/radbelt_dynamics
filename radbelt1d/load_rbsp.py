@@ -116,7 +116,7 @@ def _last_halforbit(doy, L, flux, t0, lookback_days=1.0, smooth=5, min_pts=8):
     return l[a:b + 1], f[a:b + 1]
 
 
-def initial_condition_from_rbsp(rb, L_grid, t0_doy, *, delta_E_MeV=1.0,
+def initial_condition_from_rbsp(rb, L_star_grid, t0_doy, *, delta_E_MeV=1.0,
                                 bin_width=0.1, floor_frac=1e-3,
                                 lookback_days=1.0):
     """Build f0 (PSD on L_grid) from the last RBSP half orbit before t0_doy.
@@ -132,7 +132,7 @@ def initial_condition_from_rbsp(rb, L_grid, t0_doy, *, delta_E_MeV=1.0,
     """
     from .boundary import flux_to_psd
 
-    L_seg, f_seg = _last_halforbit(rb["doy"], rb["L"], rb["flux"], t0_doy,
+    L_seg, f_seg = _last_halforbit(rb["doy"], rb["L_star"], rb["flux"], t0_doy,
                                    lookback_days=lookback_days)
     good = np.isfinite(f_seg) & (f_seg > 0) & np.isfinite(L_seg)
     L_seg, f_seg = L_seg[good], f_seg[good]
@@ -158,11 +158,11 @@ def initial_condition_from_rbsp(rb, L_grid, t0_doy, *, delta_E_MeV=1.0,
 
     # interpolate in log10(PSD) vs L; extrapolate the top log-linearly
     lv = np.log10(val)
-    f0_log = np.interp(L_grid, Lc, lv, left=lv[0], right=np.nan)
-    above = L_grid > Lc[-1]
+    f0_log = np.interp(L_star_grid, Lc, lv, left=lv[0], right=np.nan)
+    above = L_star_grid > Lc[-1]
     if above.any():
         slope = (lv[-1] - lv[-2]) / (Lc[-1] - Lc[-2])
-        f0_log[above] = lv[-1] + slope * (L_grid[above] - Lc[-1])
+        f0_log[above] = lv[-1] + slope * (L_star_grid[above] - Lc[-1])
     f0 = 10.0 ** f0_log
     return np.maximum(f0, floor_frac * val.max())     # floor for clean logs
 
@@ -174,7 +174,7 @@ def rbsp_boundary_series(rb, L_bnd, tol=0.1):
     crosses that shell ~twice per orbit), giving a PSD-able flux(t) at a fixed
     L. Returns (doy, flux) sorted in time.
     """
-    m = (np.abs(rb["L"] - L_bnd) <= tol) & np.isfinite(rb["flux"]) & (rb["flux"] > 0)
+    m = (np.abs(rb["L_star"] - L_bnd) <= tol) & np.isfinite(rb["flux"]) & (rb["flux"] > 0)
     if m.sum() < 5:
         raise ValueError(f"too few RBSP samples near L={L_bnd} (tol={tol}); "
                          f"widen tol or lower L_bnd")
