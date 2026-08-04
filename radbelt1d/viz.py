@@ -16,7 +16,7 @@ from typing import Optional
 
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.colors import LogNorm
+from matplotlib.colors import LogNorm, SymLogNorm
 
 from .diffusion import DiffusionCoefficient, model_label
 
@@ -43,10 +43,10 @@ def plot_results(result: dict, title: str = "1D Radial Diffusion Simulation"):
     T, Lg = np.meshgrid(t, L, indexing="ij")
     pos = f_plot[f_plot > 0]
     norm = LogNorm(vmin=pos.min(), vmax=pos.max()) if pos.size else None
-    pcm = ax.pcolormesh(Lg, T, f_plot, norm=norm, cmap="inferno", shading="auto")
+    pcm = ax.pcolormesh(T, Lg, f_plot, norm=norm, cmap="inferno", shading="auto")
     fig.colorbar(pcm, ax=ax, label="Phase Space Density (PSD)")
-    ax.set_xlabel("L*")
-    ax.set_ylabel("Time (days)")
+    ax.set_xlabel("Time (days)")
+    ax.set_ylabel("L*")
     ax.set_title(title)
 
     ax2 = axes[1]
@@ -112,17 +112,25 @@ def plot_dll_comparison(result_a: dict, result_b: dict,
 
     fig = plt.figure(figsize=(16, 14), constrained_layout=True)
     gs = fig.add_gridspec(3, 2, height_ratios=[1, 1, 1])
-    vmin, vmax = 1e-10, 1e-3
     T, Lg = np.meshgrid(t, L, indexing="ij")
+
+    # Shared, data-driven colour scale for both PSD maps below -- PSD's numeric
+    # range depends on the quantity's normalisation (e.g. fixed-mu PSD can be
+    # orders of magnitude larger than flux-derived PSD), so a fixed vmin/vmax
+    # would silently saturate one map or the other depending on the run.
+    pos_a = _positive_floor(result_a["f"])
+    pos_b = _positive_floor(result_b["f"])
+    pos_all = np.concatenate([pos_a[pos_a > 0], pos_b[pos_b > 0]])
+    vmin, vmax = (pos_all.min(), pos_all.max()) if pos_all.size else (1e-10, 1e-3)
 
     for col, (res, lab) in enumerate([(result_a, label_a), (result_b, label_b)]):
         ax = fig.add_subplot(gs[0, col])
-        pcm = ax.pcolormesh(Lg, T, _positive_floor(res["f"]),
+        pcm = ax.pcolormesh(T, Lg, _positive_floor(res["f"]),
                             norm=LogNorm(vmin=vmin, vmax=vmax),
                             cmap="inferno", shading="auto")
         fig.colorbar(pcm, ax=ax, label="PSD")
-        ax.set_xlabel("L*")
-        ax.set_ylabel("Time (days)")
+        ax.set_xlabel("Time (days)")
+        ax.set_ylabel("L*")
         ax.set_title(lab)
 
     ax3 = fig.add_subplot(gs[1, 0])
@@ -130,21 +138,27 @@ def plot_dll_comparison(result_a: dict, result_b: dict,
         log_ratio = np.log10(result_a["f"] / np.maximum(result_b["f"], 1e-30))
         log_ratio[~np.isfinite(log_ratio)] = 0.0
     rlim = max(np.abs(log_ratio).max(), 1.0)
-    pcm = ax3.pcolormesh(Lg, T, log_ratio, vmin=-rlim, vmax=rlim,
+    pcm = ax3.pcolormesh(T, Lg, log_ratio, vmin=-rlim, vmax=rlim,
                          cmap="RdBu_r", shading="auto")
     fig.colorbar(pcm, ax=ax3, label="log10(A / B)")
-    ax3.set_xlabel("L*")
-    ax3.set_ylabel("Time (days)")
+    ax3.set_xlabel("Time (days)")
+    ax3.set_ylabel("L*")
     ax3.set_title("PSD ratio (red = A higher, blue = B higher)")
 
     ax4 = fig.add_subplot(gs[1, 1])
     abs_diff = result_a["f"] - result_b["f"]
     dlim = max(np.abs(abs_diff).max(), 1e-15)
-    pcm = ax4.pcolormesh(Lg, T, abs_diff, vmin=-dlim, vmax=dlim,
+    # Symmetric log: this is a signed PSD difference (can't use a plain log
+    # scale), but PSD differences can still span many orders of magnitude,
+    # so a purely linear scale would wash out everything but the single
+    # largest excursion. linthresh keeps a small linear region around zero.
+    pcm = ax4.pcolormesh(T, Lg, abs_diff,
+                         norm=SymLogNorm(linthresh=max(dlim * 1e-3, 1e-15),
+                                         vmin=-dlim, vmax=dlim),
                          cmap="RdBu_r", shading="auto")
     fig.colorbar(pcm, ax=ax4, label="delta f (A - B)")
-    ax4.set_xlabel("L*")
-    ax4.set_ylabel("Time (days)")
+    ax4.set_xlabel("Time (days)")
+    ax4.set_ylabel("L*")
     ax4.set_title("Absolute difference (red = A higher)")
 
     ax5 = fig.add_subplot(gs[2, :])
