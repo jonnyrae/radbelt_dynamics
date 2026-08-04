@@ -1,84 +1,22 @@
 """
-Load RBSP-B ECT-REPT FESA (spin-averaged electron flux) near 2 MeV from the
-downloaded CDFs, for overlay on the radbelt1d model output.
+RBSP FESA physics/analysis: initial condition and boundary construction.
+============================================================================
 
-RBSP is a *moving point*: each record is the spacecraft at some L, so this
-returns a scatter in (day-of-year, L) -- not a grid. To compare with the
-gridded model, bin it (see the note at the bottom of this file).
+RBSP is a *moving point*: each record is the spacecraft at some L, so raw
+FESA data is a scatter in (day-of-year, L) -- not a grid. This module turns
+that scatter into what the solver needs: a gridded initial condition
+(:func:`initial_condition_from_rbsp`) or a boundary time series at fixed L
+(:func:`rbsp_boundary_series`).
 
-Usage:
-    from load_rbsp import load_rbsp_fesa
-    rb = load_rbsp_fesa("rbsp2017/**/*.cdf", target_E_MeV=2.0)
-    # rb["doy"], rb["L"], rb["flux"], rb["E_MeV"], rb["Lstar"], rb["mlt"]
+For loading the raw CDFs into that scatter dict in the first place, see
+:func:`radbelt1d.data_loader.rbsp_fesa.load_rbsp_fesa`; this module only
+consumes its output (a ``dict(doy, L, flux, E_MeV, Lstar, mlt)``), so it has
+no CDF/network dependency of its own.
 """
 
-import glob
 import numpy as np
-import cdflib
 
 
-def load_rbsp_fesa(pattern, target_E_MeV, year):
-    files = sorted(glob.glob(pattern, recursive=True))
-    if not files:
-        raise FileNotFoundError(f"No CDFs matched {pattern!r}")
-
-    ref = np.datetime64(f"{year:04d}-01-01T00:00:00")
-    t_all, flux_all, L_all, Ls_all, mlt_all = [], [], [], [], []
-    e_idx = e_actual = None
-
-    for f in files:
-        try:
-            cdf = cdflib.CDF(f)
-            fesa = np.asarray(cdf.varget("FESA"), dtype=float)        # (time, nE)
-            energy = np.asarray(cdf.varget("FESA_Energy"), dtype=float)
-            e1d = energy if energy.ndim == 1 else energy[0]           # band centres (MeV)
-            if e_idx is None:                                         # pick once, near 2 MeV
-                e_idx = int(np.argmin(np.abs(e1d - target_E_MeV)))
-                e_actual = float(e1d[e_idx])
-            t = np.asarray(cdflib.cdfepoch.to_datetime(cdf.varget("Epoch")),
-                           dtype="datetime64[s]")
-            t_all.append(t)
-            flux_all.append(fesa[:, e_idx])
-            L_all.append(np.asarray(cdf.varget("L"), dtype=float))
-            Ls_all.append(np.asarray(cdf.varget("L_star"), dtype=float))
-            mlt_all.append(np.asarray(cdf.varget("MLT"), dtype=float))
-        except Exception as exc:
-            print(f"  skipped {f}: {exc}")
-
-    t   = np.concatenate(t_all)
-    flux = np.concatenate(flux_all)
-    L    = np.concatenate(L_all)
-    Ls   = np.concatenate(Ls_all)
-    mlt  = np.concatenate(mlt_all)
-    doy = (t - ref) / np.timedelta64(1, "D") + 1.0
-
-    # screen fills (REPT uses large negative fills) and bad positions
-    good = (np.isfinite(flux) & (flux > 0) &
-            np.isfinite(L) & (L > 0) & (L < 10))
-    order = np.argsort(doy[good])
-
-    return dict(
-        doy=doy[good][order], L=L[good][order], Lstar=Ls[good][order],
-        mlt=mlt[good][order], flux=flux[good][order],
-        E_MeV=e_actual, n_files=len(files),
-    )
-
-
-if __name__ == "__main__":
-    import sys
-    pattern = sys.argv[1] if len(sys.argv) > 1 else "rbsp_fesa/**/*.cdf"
-    rb = load_rbsp_fesa(pattern)
-    print(f"files: {rb['n_files']},  points: {rb['flux'].size}")
-    print(f"FESA energy band used: {rb['E_MeV']:.3f} MeV  (target 2.0)")
-    print(f"day-of-year: {rb['doy'].min():.1f} .. {rb['doy'].max():.1f}")
-    print(f"L range: {rb['L'].min():.2f} .. {rb['L'].max():.2f}")
-    print(f"flux range: {rb['flux'].min():.3g} .. {rb['flux'].max():.3g}")
-
-
-
-# ===========================================================================
-# Initial condition from the last RBSP half orbit before t=0
-# ===========================================================================
 def _moving_average(x, k):
     if k < 2 or x.size < k:
         return x
