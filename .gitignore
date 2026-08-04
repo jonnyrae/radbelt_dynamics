@@ -27,8 +27,9 @@ ENV/
 # Generated example figures (regenerable via examples/run_examples.py)
 examples/figures/
 
-# GOES module cache (if the data-driven module is run alongside this package)
-goes_cache/
+# Downloaded/cached data from radbelt1d.data_loader (goes_cache/, omni_cache/,
+# rbsp_fedu_cache/ subdirectories)
+data_cache/
 
 # Editor / OS cruft
 .vscode/
