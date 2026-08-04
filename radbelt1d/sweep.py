@@ -83,7 +83,9 @@ def run_mu_sweep(fedu, mu_list, driver_data, models, *,
     Parameters
     ----------
     fedu : dict
-        Merged 90-deg FEDU spectrum from :func:`radbelt1d.load_rbsp_fedu`.
+        Merged 90-deg FEDU spectrum from
+        :func:`radbelt1d.data_loader.rbsp_fedu.load_rbsp_fedu` (or
+        :func:`~radbelt1d.data_loader.rbsp_fedu.download_rbsp_fedu_range`).
     mu_list : iterable of float
         First-invariant values to sweep (MeV/G).
     driver_data : dict
