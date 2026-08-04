@@ -1,0 +1,51 @@
+cff-version: 1.2.0
+message: >-
+  If you use this software, please cite it using the metadata below.
+  If archived on Zenodo, prefer citing the specific version DOI shown there.
+title: radbelt1d
+type: software
+version: 2.1.0
+# Update to the actual tag/release date when this version is archived on Zenodo.
+date-released: "2026-08-02"
+repository-code: "https://github.com/jonnyrae/radbelt_dynamics"
+license: MIT
+abstract: >-
+  A 1D Fokker-Planck radial diffusion model for Earth's radiation belts,
+  with a plug-and-play, driver-based D_LL interface supporting models
+  parameterised by Kp or by solar-wind features (Sym-H, Bz, V, Pdyn).
+keywords:
+  - radiation belts
+  - radial diffusion
+  - Fokker-Planck
+  - space physics
+  - magnetosphere
+  - Van Allen belts
+authors:
+  - family-names: Rae
+    given-names: I. Jonathan
+    email: jonathan.rae@northumbria.ac.uk
+  - family-names: Murphy
+    given-names: Kyle
+    email: murphy.kyle.r@gmail.com
+  - family-names: Weston
+    given-names: Dylan
+    email: weston.dylan.j@gmail.com
+  - family-names: Watt
+    given-names: Clare
+    email: clare.watt@northumbria.ac.uk
+references:
+  - type: article
+    title: >-
+      A new four-component L*-dependent model for radial diffusion based on
+      solar wind and magnetospheric drivers of ULF waves
+    authors:
+      - family-names: Murphy
+        given-names: Kyle R.
+      - family-names: Sandhu
+        given-names: Jasmine
+      - family-names: Rae
+        given-names: I. Jonathan
+    journal: Space Weather
+    volume: 21
+    year: 2023
+    doi: "10.1029/2023SW003440"
