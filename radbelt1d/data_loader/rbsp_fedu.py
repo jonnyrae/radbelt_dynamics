@@ -109,9 +109,9 @@ def _load_fedu_file(path, fedu_var, energy_unit, year):
                    dtype="datetime64[s]")
     ref = np.datetime64(f"{year:04d}-01-01T00:00:00")
     doy = (t - ref) / np.timedelta64(1, "D") + 1.0
-    L = np.asarray(cdf.varget("L"), float)
-    L = np.where(L > _FILL, L, np.nan)                      # mask fill in L
-    return dict(doy=doy, L=L, energy=energy, flux=spec)
+    L_star = np.asarray(cdf.varget("L_star"), float)
+    L_star = np.where(L_star > _FILL, L_star, np.nan)                      # mask fill in L
+    return dict(doy=doy, L_star=L_star, energy=energy, flux=spec)
 
 
 def _load_instrument(files_or_pattern, fedu_var, energy_unit, year):
@@ -130,7 +130,7 @@ def _load_instrument(files_or_pattern, fedu_var, energy_unit, year):
     if not files:
         raise FileNotFoundError(f"no FEDU files found for {files_or_pattern!r}")
     energy_ref = None
-    doy_all, L_all, flux_all = [], [], []
+    doy_all, L_star_all, flux_all = [], [], []
     for f in files:
         d = _load_fedu_file(f, fedu_var, energy_unit, year)
         if energy_ref is None:
@@ -138,11 +138,12 @@ def _load_instrument(files_or_pattern, fedu_var, energy_unit, year):
         elif d["energy"].shape != energy_ref.shape or not np.allclose(d["energy"], energy_ref):
             # energy grid should be stable within an instrument; interpolate if not
             d["flux"] = _regrid_energy(d["energy"], d["flux"], energy_ref)
-        doy_all.append(d["doy"]); L_all.append(d["L"]); flux_all.append(d["flux"])
-    doy = np.concatenate(doy_all); L = np.concatenate(L_all)
+            
+        doy_all.append(d["doy"]); L_star_all.append(d["L_star"]); flux_all.append(d["flux"])
+    doy = np.concatenate(doy_all); L_star = np.concatenate(L_star_all)
     flux = np.concatenate(flux_all, axis=0)
     o = np.argsort(doy)
-    return dict(doy=doy[o], L=L[o], energy=energy_ref, flux=flux[o])
+    return dict(doy=doy[o], L_star=L_star[o], energy=energy_ref, flux=flux[o])
 
 
 def _regrid_energy(src_e, src_flux, dst_e):
@@ -190,12 +191,12 @@ def load_rbsp_fedu(mageis_glob, rept_glob, year, prefer="mageis"):
     if prefer == "mageis":
         cross = mag["energy"].max()
         hi = rep["energy"] > cross
-        lo_e, lo_f, base_doy, base_L = mag["energy"], mag["flux"], mag["doy"], mag["L"]
+        lo_e, lo_f, base_doy, base_L_star = mag["energy"], mag["flux"], mag["doy"], mag["L_star"]
         add_e, add_src = rep["energy"][hi], (rep["doy"], rep["flux"][:, hi])
     else:
         cross = rep["energy"].min()
         lo = mag["energy"] < cross
-        lo_e, lo_f, base_doy, base_L = mag["energy"][lo], mag["flux"][:, lo], mag["doy"], mag["L"]
+        lo_e, lo_f, base_doy, base_L_star = mag["energy"][lo], mag["flux"][:, lo], mag["doy"], mag["L_star"]
         add_e, add_src = rep["energy"], (rep["doy"], rep["flux"])
 
     # interpolate the added instrument onto the base time grid, per energy channel
@@ -210,7 +211,7 @@ def load_rbsp_fedu(mageis_glob, rept_glob, year, prefer="mageis"):
 
     energy = np.concatenate([lo_e, add_e])
     flux = np.concatenate([lo_f, add_on_base], axis=1)
-    return dict(doy=base_doy, L=base_L, energy=energy, flux=flux)
+    return dict(doy=base_doy, L_star=base_L_star, energy=energy, flux=flux)
 
 
 # ---------------------------------------------------------------------------
