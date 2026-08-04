@@ -17,6 +17,9 @@ time-varying driver plumbing.
 
 from __future__ import annotations
 
+import matplotlib
+matplotlib.use("Agg")   # headless-safe regardless of MPLBACKEND
+
 import numpy as np
 import pytest
 
@@ -29,9 +32,13 @@ from radbelt1d import (
     MurphyEtAl2023,
     murphy_2023,
     get_dll_model,
+    initial_condition_gaussian,
     initial_condition_powerlaw,
     kp_profile_storm,
+    plot_results,
+    plot_dll_comparison,
 )
+from radbelt1d.fixed_mu import dipole_B, fixed_mu_energy, mu_from_energy, _halforbit_mask
 
 
 def _no_loss(L, drivers):
@@ -428,3 +435,74 @@ def test_boundary_drives_solver():
                        f_outer_func=bc, store_every=10)
     assert np.isfinite(res["f"]).all()
     assert (res["f"] >= 0.0).all()
+
+
+# ---------------------------------------------------------------------------
+# fixed_mu: pure physics helpers (no RBSP data required)
+# ---------------------------------------------------------------------------
+
+def test_dipole_B_matches_formula():
+    L = np.array([2.0, 4.0, 6.6])
+    np.testing.assert_allclose(dipole_B(L), 0.312 / L ** 3, rtol=1e-12)
+
+
+def test_mu_from_energy_inverts_fixed_mu_energy():
+    for L in (2.0, 3.5, 5.0, 6.6):
+        for mu in (100.0, 400.0, 1000.0):
+            E = fixed_mu_energy(L, mu)
+            assert mu_from_energy(E, L) == pytest.approx(mu, rel=1e-9)
+
+
+def test_fixed_mu_energy_increases_with_mu_and_decreases_with_L():
+    # Larger mu at fixed L -> larger energy.
+    assert fixed_mu_energy(4.0, 800.0) > fixed_mu_energy(4.0, 200.0)
+    # Same mu at larger L -> weaker B -> lower energy.
+    assert fixed_mu_energy(6.0, 400.0) < fixed_mu_energy(3.0, 400.0)
+
+
+def test_halforbit_mask_ignores_nan_adjacent_to_search_index():
+    """Regression test: a NaN in L right next to the t0 search index (e.g. a
+    fill-value record at a day-boundary CDF seam -- exactly what real RBSP
+    FEDU files have) used to poison the smoothing/sign-walk and collapse the
+    detected half orbit to a single point.
+    """
+    n = 200
+    doy = np.linspace(0.0, 2.0, n)
+    L = 4.0 + 2.0 * np.sin(2 * np.pi * doy / 0.375)   # ~9h synthetic orbit
+    t0 = 1.0
+    k = int(np.argmin(np.abs(doy - t0)))
+    L_bad = L.copy()
+    L_bad[k - 1] = np.nan
+
+    mask = _halforbit_mask(doy, L_bad, t0)
+    assert mask.sum() > 10, "half orbit collapsed instead of spanning a real pass"
+    assert np.isfinite(L_bad[mask]).all(), "must never select the NaN record itself"
+
+
+# ---------------------------------------------------------------------------
+# viz: smoke tests (figures render without error)
+# ---------------------------------------------------------------------------
+
+def _quick_result(Kp=3.0):
+    solver = RadialDiffusionSolver(L_min=1.0, L_max=7.0, N_L=41, dt_hours=2.0,
+                                   dll_model="brautigam_albert")
+    f0 = initial_condition_gaussian(solver.L, f0=1e-4, L0=5.0, sigma=0.4)
+    return solver, solver.solve(t_total_days=2.0, f0=f0, Kp_func=Kp,
+                                store_every=4)
+
+
+def test_plot_results_returns_figure():
+    import matplotlib.figure
+    _, result = _quick_result()
+    fig = plot_results(result)
+    assert isinstance(fig, matplotlib.figure.Figure)
+
+
+def test_plot_dll_comparison_returns_two_figures():
+    import matplotlib.figure
+    _, result_a = _quick_result(Kp=2.0)
+    _, result_b = _quick_result(Kp=6.0)
+    fig1, fig2 = plot_dll_comparison(result_a, result_b,
+                                     BrautigamAlbert(), Ozeke())
+    assert isinstance(fig1, matplotlib.figure.Figure)
+    assert isinstance(fig2, matplotlib.figure.Figure)
