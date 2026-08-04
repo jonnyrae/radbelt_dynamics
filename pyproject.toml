@@ -11,6 +11,9 @@ requires-python = ">=3.9"
 license = { file = "LICENSE" }
 authors = [
     { name = "I. Jonathan Rae", email = "jonathan.rae@northumbria.ac.uk" },
+    { name = "Kyle Murphy", email = "murphy.kyle.r@gmail.com" },
+    { name = "Dylan Weston", email = "weston.dylan.j@gmail.com" },
+    { name = "Clare Watt", email = "clare.watt@northumbria.ac.uk" },
 ]
 keywords = [
     "radiation belts",
@@ -40,16 +43,23 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
+# RBSP ECT-REPT/MagEIS CDF ingestion (radbelt1d.data_loader.rbsp_fesa/rbsp_fedu).
+rbsp = ["cdflib>=1.0"]
+# Real-time GOES boundary conditions (radbelt1d.data_loader.goes) and faster
+# downloads generally (radbelt1d.data_loader.omni/rbsp_fedu fall back to
+# urllib without it).
+goes = ["requests>=2.0"]
+# Parallel mu sweeps (radbelt1d.sweep).
+sweep = ["joblib>=1.0"]
 
-# TODO: replace <your-username> with your GitHub username once the repo exists.
 [project.urls]
-Homepage = "https://github.com/<your-username>/radbelt1d"
-Repository = "https://github.com/<your-username>/radbelt1d"
-Issues = "https://github.com/<your-username>/radbelt1d/issues"
+Homepage = "https://github.com/jonnyrae/radbelt_dynamics"
+Repository = "https://github.com/jonnyrae/radbelt_dynamics"
+Issues = "https://github.com/jonnyrae/radbelt_dynamics/issues"
 
 [tool.setuptools]
 # Explicit so packaging never sweeps up tests/ or examples/.
-packages = ["radbelt1d"]
+packages = ["radbelt1d", "radbelt1d.data_loader"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
