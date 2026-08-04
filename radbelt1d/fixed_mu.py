@@ -1,6 +1,6 @@
 """
-Fixed-mu (90-degree) initial condition and boundary for radbelt1d.
-==================================================================
+Fixed-mu (90-degree) physics: initial condition and boundary construction.
+============================================================================
 
 Radial diffusion conserves the first invariant mu, so a *proper* run is PSD at
 fixed mu and K, not fixed energy. The solver doesn't know about mu -- it just
@@ -16,14 +16,11 @@ Physics (90 deg, dipole):
 At each L you read the 90-degree flux at E(L) and convert f = j / p^2 (via the
 package's flux_to_psd at that local energy). Because E(L) sweeps a wide range,
 you need MagEIS + REPT FEDU (pitch-angle-resolved, Level-3) merged onto one
-energy axis.
-
->>> DATA NEEDED: RBSP L3 FEDU from BOTH MagEIS and REPT, merged so each record
->>> has a 90-deg flux-vs-energy spectrum spanning ~0.1-10 MeV. Confirm the FEDU
->>> variable names / units from print(ds) and set them in load_rbsp_fedu.
+energy axis -- see :mod:`radbelt1d.data_loader.rbsp_fedu` for loading that
+data (either from local files or downloaded on demand); this module only
+consumes the merged ``dict(doy, L, energy, flux)`` it produces.
 """
 
-import glob
 import numpy as np
 
 # ---- constants ----
@@ -49,127 +46,6 @@ def mu_from_energy(E_MeV, L):
 
 
 # ==========================================================================
-# Level-3 FEDU (pitch-angle-resolved) loader + MagEIS/REPT merge
-# Confirmed layout (rel04 MagEIS / rel03 REPT, 2017):
-#   FEDU shape (time, alpha, energy); both have an exact 90-deg alpha bin.
-#   MagEIS: FEDU_CORR, energy in keV, flux per keV  -> converted to MeV here.
-#   REPT  : FEDU,      energy in MeV, flux per MeV.
-# ==========================================================================
-_FILL = -1e30          # CDF fill is ~-1e31; treat anything this negative as bad
-
-
-def _load_fedu_file(path, fedu_var, energy_unit, year):
-    """One L3 file -> dict(doy[N], L[N], energy[nE] MeV, flux[N,nE] at 90 deg)."""
-    import cdflib
-    cdf = cdflib.CDF(path)
-    fedu = np.asarray(cdf.varget(fedu_var), float)          # (time, alpha, energy)
-    energy = np.asarray(cdf.varget("FEDU_Energy"), float)
-    alpha = np.asarray(cdf.varget("FEDU_Alpha"), float)
-    ai = int(np.argmin(np.abs(alpha - 90.0)))               # exact 90-deg bin
-    spec = fedu[:, ai, :]                                   # (time, nE)
-    if energy_unit.lower() == "kev":
-        energy = energy / 1000.0
-        spec = spec * 1000.0                                # per-keV -> per-MeV
-    egood = np.isfinite(energy) & (energy > 0)
-    energy, spec = energy[egood], spec[:, egood]
-    spec = np.where(spec > _FILL, spec, np.nan)             # mask fill in flux
-    t = np.asarray(cdflib.cdfepoch.to_datetime(cdf.varget("Epoch")),
-                   dtype="datetime64[s]")
-    ref = np.datetime64(f"{year:04d}-01-01T00:00:00")
-    doy = (t - ref) / np.timedelta64(1, "D") + 1.0
-    L = np.asarray(cdf.varget("L"), float)
-    L = np.where(L > _FILL, L, np.nan)                      # mask fill in L
-    return dict(doy=doy, L=L, energy=energy, flux=spec)
-
-
-def _load_instrument(pattern, fedu_var, energy_unit, year):
-    """All files matching pattern -> one time-concatenated dict, sorted by time."""
-    import glob
-    files = sorted(glob.glob(pattern, recursive=True))
-    if not files:
-        raise FileNotFoundError(f"no FEDU files matched {pattern!r}")
-    energy_ref = None
-    doy_all, L_all, flux_all = [], [], []
-    for f in files:
-        d = _load_fedu_file(f, fedu_var, energy_unit, year)
-        if energy_ref is None:
-            energy_ref = d["energy"]
-        elif d["energy"].shape != energy_ref.shape or not np.allclose(d["energy"], energy_ref):
-            # energy grid should be stable within an instrument; interpolate if not
-            d["flux"] = _regrid_energy(d["energy"], d["flux"], energy_ref)
-        doy_all.append(d["doy"]); L_all.append(d["L"]); flux_all.append(d["flux"])
-    doy = np.concatenate(doy_all); L = np.concatenate(L_all)
-    flux = np.concatenate(flux_all, axis=0)
-    o = np.argsort(doy)
-    return dict(doy=doy[o], L=L[o], energy=energy_ref, flux=flux[o])
-
-
-def _regrid_energy(src_e, src_flux, dst_e):
-    out = np.full((src_flux.shape[0], dst_e.size), np.nan)
-    le_s = np.log10(src_e)
-    for i in range(src_flux.shape[0]):
-        col = src_flux[i]
-        g = np.isfinite(col) & (col > 0)
-        if g.sum() >= 2:
-            out[i] = 10.0 ** np.interp(np.log10(dst_e), le_s[g], np.log10(col[g]),
-                                       left=np.nan, right=np.nan)
-    return out
-
-
-def _drop_bad_top_bins(energy, flux, rel_floor=1e-3):
-    """Drop top energy bins whose median flux collapses far below the bin beneath
-    (MagEIS's highest channels can read ~zero/fill); trims the merge seam."""
-    keep = np.ones(energy.size, bool)
-    med = np.array([np.nanmedian(flux[:, j][flux[:, j] > 0]) if np.any(flux[:, j] > 0)
-                    else np.nan for j in range(energy.size)])
-    for j in range(energy.size - 1, 0, -1):
-        if not np.isfinite(med[j]) or (np.isfinite(med[j - 1]) and med[j] < rel_floor * med[j - 1]):
-            keep[j] = False
-        else:
-            break
-    return energy[keep], flux[:, keep]
-
-
-def load_rbsp_fedu(mageis_glob, rept_glob, year, prefer="mageis"):
-    """Merged 90-deg FEDU spectrum from MagEIS (FEDU_CORR) + REPT (FEDU).
-
-    Returns dict(doy[N], L[N], energy[nE] MeV ascending, flux[N,nE] per MeV),
-    on MagEIS's time base, with REPT's high-energy bins interpolated onto it.
-    'prefer' sets which instrument wins the overlap ('mageis' -> crossover at
-    MagEIS's top valid bin; 'rept' -> REPT from its bottom).
-    """
-    mag = _load_instrument(mageis_glob, "FEDU_CORR", "keV", year)
-    rep = _load_instrument(rept_glob,   "FEDU",      "MeV", year)
-
-    # trim MagEIS's unreliable top bins, then set the crossover energy
-    mag["energy"], mag["flux"] = _drop_bad_top_bins(mag["energy"], mag["flux"])
-    if prefer == "mageis":
-        cross = mag["energy"].max()
-        hi = rep["energy"] > cross
-        lo_e, lo_f, base_doy, base_L = mag["energy"], mag["flux"], mag["doy"], mag["L"]
-        add_e, add_src = rep["energy"][hi], (rep["doy"], rep["flux"][:, hi])
-    else:
-        cross = rep["energy"].min()
-        lo = mag["energy"] < cross
-        lo_e, lo_f, base_doy, base_L = mag["energy"][lo], mag["flux"][:, lo], mag["doy"], mag["L"]
-        add_e, add_src = rep["energy"], (rep["doy"], rep["flux"])
-
-    # interpolate the added instrument onto the base time grid, per energy channel
-    add_doy, add_flux = add_src
-    add_on_base = np.full((base_doy.size, add_e.size), np.nan)
-    for j in range(add_e.size):
-        col = add_flux[:, j]
-        g = np.isfinite(col) & (col > 0)
-        if g.sum() >= 2:
-            add_on_base[:, j] = np.interp(base_doy, add_doy[g], col[g],
-                                          left=np.nan, right=np.nan)
-
-    energy = np.concatenate([lo_e, add_e])
-    flux = np.concatenate([lo_f, add_on_base], axis=1)
-    return dict(doy=base_doy, L=base_L, energy=energy, flux=flux)
-
-
-# ==========================================================================
 # Energy-spectrum helpers
 # ==========================================================================
 def _flux_at_energy(energy, spectrum, E):
@@ -186,10 +62,17 @@ def _flux_at_energy(energy, spectrum, E):
 
 
 def _halforbit_mask(doy, L, t0, lookback_days=1.0, smooth=5, min_pts=8):
-    """Boolean mask for the monotonic L pass bracketing t0 (the last half orbit)."""
-    m = (doy >= t0 - lookback_days) & (doy <= t0 + 0.25)
+    """Boolean mask for the monotonic L pass bracketing t0 (the last half orbit).
+
+    Non-finite ``L`` records (e.g. a fill value at a day-boundary CDF seam)
+    are excluded before the smoothing/sign-walk below -- a single NaN
+    adjacent to the search index would otherwise poison the moving average
+    there and collapse the detected "half orbit" to just one point.
+    """
+    good = np.isfinite(L)
+    m = good & (doy >= t0 - lookback_days) & (doy <= t0 + 0.25)
     if m.sum() < min_pts:
-        m = np.ones(doy.size, bool)
+        m = good
     idx = np.where(m)[0]
     d, l = doy[idx], L[idx]
     k = int(np.argmin(np.abs(d - t0)))
@@ -307,14 +190,3 @@ if __name__ == "__main__":
         Es = fixed_mu_energy(Ls, mu)
         print(f"mu={mu:>4} MeV/G:  " +
               "  ".join(f"L={l:.1f}->{e:.2f}MeV" for l, e in zip(Ls, Es)))
-
-# ---------------------------------------------------------------------------
-# NOTE on merging MagEIS + REPT:
-# load_rbsp_fedu above keeps ONE energy grid (the first file's). To span the
-# full E(L) range you need both instruments' energy channels on a common axis.
-# Simplest robust approach: load MagEIS and REPT separately, then for each
-# common time, concatenate their (energy, flux) pairs, sort by energy, and drop
-# overlapping/duplicate channels -- giving one combined spectrum per record.
-# Paste the FEDU variable names + units from one MagEIS and one REPT L3 file and
-# I'll finalise that merge.
-# ---------------------------------------------------------------------------
