@@ -28,21 +28,21 @@ M0C2 = 0.51099895        # electron rest energy, MeV
 B0   = 0.312             # equatorial dipole surface field, Gauss
 
 
-def dipole_B(L):
+def dipole_B(L_star):
     """Equatorial dipole field strength [Gauss] at L."""
-    return B0 / np.asarray(L, float) ** 3
+    return B0 / np.asarray(L_star, float) ** 3
 
 
-def fixed_mu_energy(L, mu):
+def fixed_mu_energy(L_star, mu):
     """Kinetic energy [MeV] of a 90-deg electron with invariant mu [MeV/G] at L."""
-    pc2 = 2.0 * M0C2 * dipole_B(L) * mu          # (pc)^2 in MeV^2
+    pc2 = 2.0 * M0C2 * dipole_B(L_star) * mu          # (pc)^2 in MeV^2
     return np.sqrt(M0C2 ** 2 + pc2) - M0C2
 
 
-def mu_from_energy(E_MeV, L):
+def mu_from_energy(E_MeV, L_star):
     """Inverse: invariant mu [MeV/G] for a 90-deg electron of energy E_MeV at L."""
     pc2 = E_MeV * (E_MeV + 2.0 * M0C2)           # (pc)^2 = E(E + 2 m0c2)
-    return pc2 / (2.0 * M0C2 * dipole_B(L))
+    return pc2 / (2.0 * M0C2 * dipole_B(L_star))
 
 
 # ==========================================================================
@@ -61,7 +61,7 @@ def _flux_at_energy(energy, spectrum, E):
     return 10.0 ** np.interp(np.log10(E), np.log10(e), np.log10(j))
 
 
-def _halforbit_mask(doy, L, t0, lookback_days=1.0, smooth=5, min_pts=8):
+def _halforbit_mask(doy, L_star, t0, lookback_days=1.0, smooth=5, min_pts=8):
     """Boolean mask for the monotonic L pass bracketing t0 (the last half orbit).
 
     Non-finite ``L`` records (e.g. a fill value at a day-boundary CDF seam)
@@ -69,12 +69,12 @@ def _halforbit_mask(doy, L, t0, lookback_days=1.0, smooth=5, min_pts=8):
     adjacent to the search index would otherwise poison the moving average
     there and collapse the detected "half orbit" to just one point.
     """
-    good = np.isfinite(L)
+    good = np.isfinite(L_star)
     m = good & (doy >= t0 - lookback_days) & (doy <= t0 + 0.25)
     if m.sum() < min_pts:
         m = good
     idx = np.where(m)[0]
-    d, l = doy[idx], L[idx]
+    d, l = doy[idx], L_star[idx]
     k = int(np.argmin(np.abs(d - t0)))
     ls = np.convolve(l, np.ones(smooth) / smooth, mode="same") if l.size >= smooth else l
     sgn = np.sign(np.diff(ls)); sgn[sgn == 0] = 1
@@ -93,7 +93,7 @@ def _halforbit_mask(doy, L, t0, lookback_days=1.0, smooth=5, min_pts=8):
 # ==========================================================================
 # Fixed-mu initial condition and boundary
 # ==========================================================================
-def initial_condition_fixed_mu(fedu, L_grid, mu, t0_doy,
+def initial_condition_fixed_mu(fedu, L_star_grid, mu, t0_doy,
                                bin_width=0.1, floor_frac=1e-3, lookback_days=1.0):
     """f0 (PSD on L_grid) at fixed mu [MeV/G], 90 deg, from the last FEDU half orbit.
 
@@ -102,9 +102,9 @@ def initial_condition_fixed_mu(fedu, L_grid, mu, t0_doy,
     grid, log-linearly extrapolate the top.
     """
     from .boundary import flux_to_psd
-    doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
-    mask = _halforbit_mask(doy, L, t0_doy, lookback_days)
-    Lp, Fp = L[mask], flux[mask]
+    doy, L_star, energy, flux = fedu["doy"], fedu["L_star"], fedu["energy"], fedu["flux"]
+    mask = _halforbit_mask(doy, L_star, t0_doy, lookback_days)
+    Lp, Fp = L_star[mask], flux[mask]
 
     L_pts, psd_pts = [], []
     for Lk, spec in zip(Lp, Fp):
@@ -131,11 +131,11 @@ def initial_condition_fixed_mu(fedu, L_grid, mu, t0_doy,
     Lc, val = np.array(Lc), np.array(val)
 
     lv = np.log10(val)
-    f0_log = np.interp(L_grid, Lc, lv, left=lv[0], right=np.nan)
-    above = L_grid > Lc[-1]
+    f0_log = np.interp(L_star_grid, Lc, lv, left=lv[0], right=np.nan)
+    above = L_star_grid > Lc[-1]
     if above.any() and Lc.size >= 2:
         slope = (lv[-1] - lv[-2]) / (Lc[-1] - Lc[-2])
-        f0_log[above] = lv[-1] + slope * (L_grid[above] - Lc[-1])
+        f0_log[above] = lv[-1] + slope * (L_star_grid[above] - Lc[-1])
     return np.maximum(10.0 ** f0_log, floor_frac * val.max())
 
 
@@ -145,9 +145,9 @@ def fixed_mu_boundary_series(fedu, L_bnd, mu, tol=0.1):
     Returns (doy, flux, E_bnd). Because L_bnd is fixed, the boundary energy is a
     single value -- pass E_bnd to flux_to_psd when building the boundary.
     """
-    doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
+    doy, L_star, energy, flux = fedu["doy"], fedu["L_star"], fedu["energy"], fedu["flux"]
     E_bnd = float(fixed_mu_energy(L_bnd, mu))
-    sel = np.abs(L - L_bnd) <= tol
+    sel = np.abs(L_star - L_bnd) <= tol
     d_out, j_out = [], []
     for dk, spec in zip(doy[sel], flux[sel]):
         jk = _flux_at_energy(energy, spec, E_bnd)
@@ -169,10 +169,10 @@ def fedu_psd_at_mu(fedu, mu):
     takes a few seconds over a full 6-month set.)
     """
     from .boundary import flux_to_psd
-    doy, L, energy, flux = fedu["doy"], fedu["L"], fedu["energy"], fedu["flux"]
+    doy, L_star, energy, flux = fedu["doy"], fedu["L_star"], fedu["energy"], fedu["flux"]
     psd = np.full(doy.size, np.nan)
     for k in range(doy.size):
-        Lk = L[k]
+        Lk = L_star[k]
         if not np.isfinite(Lk):
             continue
         Ek = float(fixed_mu_energy(Lk, mu))
@@ -180,7 +180,7 @@ def fedu_psd_at_mu(fedu, mu):
         if np.isfinite(jk) and jk > 0:
             psd[k] = float(flux_to_psd(np.array([jk]), E_MeV=Ek, delta_E_MeV=1.0)[0])
     good = np.isfinite(psd)
-    return doy[good], L[good], psd[good]
+    return doy[good], L_star[good], psd[good]
 
 
 if __name__ == "__main__":

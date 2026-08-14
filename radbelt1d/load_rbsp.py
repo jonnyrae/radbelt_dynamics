@@ -23,7 +23,7 @@ def _moving_average(x, k):
     return np.convolve(x, np.ones(k) / k, mode="same")
 
 
-def _last_halforbit(doy, L, flux, t0, lookback_days=1.0, smooth=5, min_pts=8):
+def _last_halforbit(doy, L_star, flux, t0, lookback_days=1.0, smooth=5, min_pts=8):
     """L_seg, flux_seg for the monotonic L pass nearest t0 (the 'last half orbit').
 
     RBSP sweeps L monotonically over a half orbit, so one inbound/outbound pass
@@ -32,7 +32,7 @@ def _last_halforbit(doy, L, flux, t0, lookback_days=1.0, smooth=5, min_pts=8):
     coverage it uses the first pass instead).
     """
     order = np.argsort(doy)
-    d, l, f = doy[order], L[order], flux[order]
+    d, l, f = doy[order], L_star[order], flux[order]
 
     m = (d >= t0 - lookback_days) & (d <= t0 + 0.25)   # mostly before t0
     if m.sum() < min_pts:
@@ -54,7 +54,7 @@ def _last_halforbit(doy, L, flux, t0, lookback_days=1.0, smooth=5, min_pts=8):
     return l[a:b + 1], f[a:b + 1]
 
 
-def initial_condition_from_rbsp(rb, L_grid, t0_doy, *, delta_E_MeV=1.0,
+def initial_condition_from_rbsp(rb, L_star_grid, t0_doy, *, delta_E_MeV=1.0,
                                 bin_width=0.1, floor_frac=1e-3,
                                 lookback_days=1.0):
     """Build f0 (PSD on L_grid) from the last RBSP half orbit before t0_doy.
@@ -70,20 +70,20 @@ def initial_condition_from_rbsp(rb, L_grid, t0_doy, *, delta_E_MeV=1.0,
     """
     from .boundary import flux_to_psd
 
-    L_seg, f_seg = _last_halforbit(rb["doy"], rb["L"], rb["flux"], t0_doy,
+    L_star_seg, f_seg = _last_halforbit(rb["doy"], rb["L_star"], rb["flux"], t0_doy,
                                    lookback_days=lookback_days)
-    good = np.isfinite(f_seg) & (f_seg > 0) & np.isfinite(L_seg)
-    L_seg, f_seg = L_seg[good], f_seg[good]
-    if L_seg.size < 3:
+    good = np.isfinite(f_seg) & (f_seg > 0) & np.isfinite(L_star_seg)
+    L_star_seg, f_seg = L_star_seg[good], f_seg[good]
+    if L_star_seg.size < 3:
         raise ValueError("RBSP pass has too few valid points for an IC")
 
     psd = flux_to_psd(f_seg, E_MeV=rb["E_MeV"], delta_E_MeV=delta_E_MeV)
 
     # median PSD in fixed L bins -> clean, strictly increasing profile
-    lo = np.floor(L_seg.min() / bin_width) * bin_width
-    hi = np.ceil(L_seg.max() / bin_width) * bin_width
+    lo = np.floor(L_star_seg.min() / bin_width) * bin_width
+    hi = np.ceil(L_star_seg.max() / bin_width) * bin_width
     edges = np.arange(lo, hi + bin_width, bin_width)
-    idx = np.digitize(L_seg, edges)
+    idx = np.digitize(L_star_seg, edges)
     Lc, val = [], []
     for b in range(1, len(edges)):
         sel = idx == b
@@ -96,25 +96,25 @@ def initial_condition_from_rbsp(rb, L_grid, t0_doy, *, delta_E_MeV=1.0,
 
     # interpolate in log10(PSD) vs L; extrapolate the top log-linearly
     lv = np.log10(val)
-    f0_log = np.interp(L_grid, Lc, lv, left=lv[0], right=np.nan)
-    above = L_grid > Lc[-1]
+    f0_log = np.interp(L_star_grid, Lc, lv, left=lv[0], right=np.nan)
+    above = L_star_grid > Lc[-1]
     if above.any():
         slope = (lv[-1] - lv[-2]) / (Lc[-1] - Lc[-2])
-        f0_log[above] = lv[-1] + slope * (L_grid[above] - Lc[-1])
+        f0_log[above] = lv[-1] + slope * (L_star_grid[above] - Lc[-1])
     f0 = 10.0 ** f0_log
     return np.maximum(f0, floor_frac * val.max())     # floor for clean logs
 
 
-def rbsp_boundary_series(rb, L_bnd, tol=0.1):
+def rbsp_boundary_series(rb, L_star_bnd, tol=0.1):
     """Flux time series at L ~ L_bnd from RBSP, for use as an outer boundary.
 
     Picks every RBSP record whose L is within +/-tol of L_bnd (the spacecraft
     crosses that shell ~twice per orbit), giving a PSD-able flux(t) at a fixed
     L. Returns (doy, flux) sorted in time.
     """
-    m = (np.abs(rb["L"] - L_bnd) <= tol) & np.isfinite(rb["flux"]) & (rb["flux"] > 0)
+    m = (np.abs(rb["L_star"] - L_star_bnd) <= tol) & np.isfinite(rb["flux"]) & (rb["flux"] > 0)
     if m.sum() < 5:
-        raise ValueError(f"too few RBSP samples near L={L_bnd} (tol={tol}); "
+        raise ValueError(f"too few RBSP samples near L={L_star_bnd} (tol={tol}); "
                          f"widen tol or lower L_bnd")
     doy, flux = rb["doy"][m], rb["flux"][m]
     o = np.argsort(doy)
